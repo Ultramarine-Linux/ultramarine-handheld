@@ -1,5 +1,20 @@
-# Vendor four-partition layout: p4 is the root filesystem (btrfs).
-# @root is the default subvolume, so the kernel mounts it with no rootflags.
+# Vendor four-partition layout:
+#   p1 boot-resource (vfat)  vendor boot assets + the systemd-boot ESP tree
+#   p2 env           (raw)   U-Boot environment
+#   p3 boot          (raw)   Android boot container (kernel + DTB)
+#   p4 rootfs (btrfs)        the root filesystem
+#
+# @root is the default subvolume, so the kernel mounts p4 with no rootflags.
 # block-group-tree stays off (mkfs -O ^block-group-tree) for the 5.15 kernel.
-/dev/mmcblk0p4  /  btrfs  subvol=@root,compress=zstd:1,x-systemd.growfs  0  0
+#
+# There is deliberately no /efi entry here: repart generates one from
+# MountPoint=/efi in repart.d/10-boot-resource.conf, so writing it again would
+# duplicate the mountpoint with conflicting options.
+#
+# No x-systemd.growfs either: it cannot work on this boot path. Root is mounted
+# by device number, so btrfs reports its backing device as the pseudo-device
+# /dev/root, which has no userspace node; systemd-growfs then fails with "Cannot
+# determine correct backing block device" on every boot. Grow p4 and the btrfs
+# where that actually belongs - in the flashing step, sized to the target card.
+/dev/mmcblk0p4  /  btrfs  subvol=@root,compress=zstd:1  0  0
 /dev/mmcblk0p4  /var/games  btrfs  subvol=@games,compress=zstd:1,nofail  0  0

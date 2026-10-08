@@ -1,6 +1,6 @@
 Name:           aic8800-firmware
 Version:        2024.06.25
-Release:        4.tg5050%{?dist}
+Release:        6.tg5050%{?dist}
 Summary:        AIC8800D80 firmware for TrimUI Smart Pro S
 License:        GPL-2.0-only
 URL:            https://github.com/knulli-cfw/knulli-linux

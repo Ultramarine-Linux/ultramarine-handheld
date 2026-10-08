@@ -15,7 +15,11 @@ readonly STAGED="$STATE/staged"
 readonly BACKUPS="$STATE/backups"
 
 [[ -b "$DISK" && -b "$ENV_PART" && -b "$BOOT_PART" && -b "$ROOT_PART" ]]
-[[ "$(findmnt -n -o SOURCE /)" == "$ROOT_PART" ]]
+# findmnt reports a btrfs subvolume root as "/dev/mmcblk0p4[/@root]"; strip the
+# bracketed subvolume so the guard compares devices, not mount spellings.
+root_source=$(findmnt -n -o SOURCE /)
+root_source=${root_source%%\[*}
+[[ "$root_source" == "$ROOT_PART" ]]
 [[ "$(lsblk -no PARTLABEL "$ENV_PART")" == "env" ]]
 [[ "$(lsblk -no PARTLABEL "$BOOT_PART")" == "boot" ]]
 

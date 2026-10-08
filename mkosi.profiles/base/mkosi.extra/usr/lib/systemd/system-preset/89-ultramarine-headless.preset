@@ -1,2 +1,28 @@
+# Base Ultramarine handheld profile service state.
+#
+# Presets are the systemd-native way to express default enablement: they are
+# applied by `systemctl preset-all`, and systemd-firstboot re-runs presets on
+# first boot, which overrides anything a finalize script enabled by hand. That
+# is why these belong here rather than in mkosi.finalize.chroot - a
+# `systemctl enable` there is silently undone by firstboot.
+#
+# Name chosen so it sorts before 99-default-disable.preset: the last matching
+# line across all preset files wins, and the distro ships 99-default-disable.
+
 # A handheld should not block boot waiting for Wi-Fi/network-online.
 disable NetworkManager-wait-online.service
+
+# Networking and remote access.
+enable wpa_supplicant.service
+enable sshd.service
+enable systemd-resolved.service
+
+# systemd-timesyncd ships inside the systemd package, so this is enable-only.
+enable systemd-timesyncd.service
+
+# Graphical session: marina-session drives the Sway kiosk session directly,
+# with no display manager and no getty-based autologin.
+enable marina-session.service
+
+# The Ultramarine KMS journal helper is not wanted on the handheld panel path.
+disable ultramarine-kms-journal.service

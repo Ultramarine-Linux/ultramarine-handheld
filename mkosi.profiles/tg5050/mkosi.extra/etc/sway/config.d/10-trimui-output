@@ -1,2 +1,4 @@
 # The Smart Pro S panel is physically portrait; use its native DSI mode.
-output DSI-1 mode 720x1280@59.517Hz transform 270
+# The panel is 720x1280 on a ~3.4" LCD, so run the desktop at 200%: clients
+# lay out at 640x360 logical and render their UI at 720x1280 physical.
+output DSI-1 mode 720x1280@59.517Hz transform 270 scale 2

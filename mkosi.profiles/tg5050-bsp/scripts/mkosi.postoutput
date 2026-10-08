@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# mkosi post-output script for the TG5050 BSP disk image.
+#
+# mkosi owns the disk: partition table, p1 boot-resource (vendor boot assets +
+# systemd-boot ESP tree), p2 env and p3 boot (raw slots filled by repart's
+# CopyBlocks=) and p4 the btrfs rootfs. What is left for this script are the
+# raw payloads that sit outside the GPT entirely: boot0 at sector 256 and the
+# vendor boot package at raw LBA 32800. Same split as the mainline flow, where
+# SPL/FIT are dd'd onto a finished mkosi image.
+#
+# mkosi runs this after generating the output but before moving it into the
+# output directory, so the artifact is found in $OUTPUTDIR. There is no
+# positional argument and no $OUTPUT variable.
+set -euo pipefail
+
+outputdir="${OUTPUTDIR:?mkosi must export OUTPUTDIR to the postoutput script}"
+# $SRCDIR is the project root because this profile sets BuildSources=../..
+project="${SRCDIR:?SRCDIR must be set; see BuildSources=}"
+
+image="$outputdir/ultramarine-trimui-bsp.raw"
+
+# This profile is shared by the disk-image build and by the plain
+# --format=directory rootfs build (bsp-sd-rootfs), which produces no .raw. The
+# raw-payload writes only apply to the disk image, so a directory build is a
+# no-op here rather than an error.
+if [[ ! -f "$image" ]]; then
+    echo "tg5050-bsp: no disk image at $image; nothing to do (directory build)"
+    exit 0
+fi
+
+boot0="$project/mkosi.profiles/tg5050/board/vendor/stock/boot0.img"
+# The boot package carries the DTB; use the repacked one from bsp-vendor-carrier
+# so the booted kernel and DTB are our custom BSP pair. The stock
+# board/vendor/sd/boot-package.fex only serves as the repack source.
+boot_package="$project/build/vendor-carrier/boot-package.fex"
+
+echo "tg5050-bsp: postoutput starting (image=$image)"
+
+for input in "$boot0" "$boot_package"; do
+    test -f "$input" || { echo "missing required input: $input" >&2; exit 1; }
+done
+
+# BootROM-visible raw payloads outside the GPT: boot0 at sector 256 and the
+# vendor boot package at raw LBA 32800.
+dd if="$boot0"        of="$image" bs=512 seek=256   conv=notrunc status=none
+dd if="$boot_package" of="$image" bs=512 seek=32800 conv=notrunc status=none
+
+# Verify the raw writes landed.
+cmp -s "$boot0"        <(dd if="$image" bs=512 skip=256   count=136  status=none)
+cmp -s "$boot_package" <(dd if="$image" bs=512 skip=32800 count=3424 status=none)
+
+sfdisk --verify "$image" >/dev/null
+echo "tg5050-bsp: boot0 and boot-package written and verified"

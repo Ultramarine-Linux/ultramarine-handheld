@@ -54,6 +54,13 @@ def replace_package_dtb(source: Path, dtb: Path, output: Path) -> None:
 
 
 def replace_p3_kernel(source: Path, kernel: Path, output: Path) -> None:
+    """Repack p3 with our kernel, matching the reference card's v0 layout.
+
+    The reference (working) card keeps its DTB in the boot package, and its p3 is
+    header version 0, which has no DTB slot at all. The vendor U-Boot loads p3 and
+    `bootm`s it, so a v2 image's own DTB would silently take precedence over the
+    boot-package DTB we build. Emitting v0 keeps the boot-package DTB authoritative.
+    """
     with tempfile.TemporaryDirectory(prefix="tg5050-p3-") as temporary:
         unpack = Path(temporary)
         args_text = subprocess.check_output(
@@ -61,13 +68,28 @@ def replace_p3_kernel(source: Path, kernel: Path, output: Path) -> None:
             text=True,
         )
         args = shlex.split(args_text)
+        drop = {"--dtb", "--dtb_offset", "--header_version", "--recovery_dtbo", "--recovery_dtbo_offset"}
+        rewritten: list[str] = []
+        skip_next = False
         for index, value in enumerate(args):
+            if skip_next:
+                skip_next = False
+                continue
+            if value in drop:
+                skip_next = True
+                continue
             if value == "--kernel":
-                args[index + 1] = str(kernel)
-            elif value == "--ramdisk":
-                args[index + 1] = "/dev/null"
+                rewritten.extend([value, str(kernel)])
+                skip_next = True
+                continue
+            if value == "--ramdisk":
+                rewritten.extend([value, "/dev/null"])
+                skip_next = True
+                continue
+            rewritten.append(value)
+        rewritten.extend(["--header_version", "0"])
         output.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["mkbootimg", *args, "-o", str(output)], check=True)
+        subprocess.run(["mkbootimg", *rewritten, "-o", str(output)], check=True)
 
 
 def main() -> None:

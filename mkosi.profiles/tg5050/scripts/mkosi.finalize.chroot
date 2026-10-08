@@ -1,16 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 
-# Board-specific service state. Generic appliance state comes from the base
-# profile; mkosi runs each profile's hooks in profile order.
-systemctl enable trimui-usb-gadget.service
-systemctl enable serial-getty@ttyAS0.service
-systemctl enable serial-getty@ttyGS0.service
-systemctl enable trimui-inputd.service
-# trimui-power-toggle is retired: the power button suspends via logind
-# (see logind.conf.d/trimui-power.conf). Kept installed but disabled.
-systemctl disable trimui-power-toggle.service
-systemctl enable trimui-audio-mixer.service
+# Board service state lives in the board preset file
+# (usr/lib/systemd/system-preset/98-ultramarine-trimui.preset), not here:
+# systemd-firstboot runs `systemctl preset-all` on first boot and silently
+# overrides anything enabled by hand in a finalize script. That is exactly why
+# trimui-inputd and marina-session ended up disabled on a flashed device
+# despite being enabled here.
+#
+# What remains below is state presets cannot express.
+
 mkdir -p /var/lib/tg5050/sysupdate/source /var/lib/tg5050/sysupdate/staged \
     /var/lib/tg5050/sysupdate/backups /run/lock
 chmod 0755 /usr/local/libexec/tg5050-sysupdate-raw-boot-package

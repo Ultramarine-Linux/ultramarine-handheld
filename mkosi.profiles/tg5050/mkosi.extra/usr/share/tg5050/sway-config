@@ -33,6 +33,10 @@ for_window [app_id=".*"] floating enable
 for_window [class=".*"] floating enable
 for_window [app_id="org.ultramarinelinux.MarinaShell"] floating enable, resize set width 100 ppt height 100 ppt, move position 0 0
 for_window [app_id="foot"] fullscreen enable
+# Moonlight (Flatpak) runs borderless-windowed and does not ask the
+# compositor for fullscreen; at output scale 2 it lands as a small
+# floating window instead of filling the 640x360 logical desktop.
+for_window [app_id="com.moonlight_stream.Moonlight"] fullscreen enable
 
 # Gamepad-driven handheld: hide the pointer after 3s idle. It reappears on
 # real pointer movement, so ports mapping sticks to mouse are unaffected.

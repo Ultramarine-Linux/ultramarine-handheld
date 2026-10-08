@@ -11,6 +11,8 @@ env_image := build_dir / "env.img"
 env_file := build_dir / "uboot.env"
 env_bsp_file := build_dir / "uboot-bsp.env"
 env_bsp_sd_file := build_dir / "uboot-bsp-sd.env"
+mkosi_extra_blobs_dir := profile_dir / "../tg5050-bsp/mkosi.extra/usr/lib/bsp"
+repart_inputs_dir := build_dir / "repart-inputs"
 env_partition_image := build_dir / "env-partition.img"
 stock_env_source := profile_dir / "board/stock-sd.env"
 stock_env_image := build_dir / "env.img"
@@ -51,7 +53,12 @@ bsp-sd-env:
 
 # Build the BSP userspace as a direct root tree. The vendor kernel and DTB are
 # carried by the p3 Android-style boot container, so p4 needs only the root.
-bsp-sd-rootfs: bsp-custom-rpms
+#
+# Deliberately NOT depending on bsp-custom-rpms: the root tree is assembled from
+# the kernel RPMs already staged in build/anda-rpms via the mkosi repository/
+# PackageDirectories configuration, so image assembly never recompiles the
+# kernel. Run `just bsp-custom-rpms` explicitly when the kernel source changes.
+bsp-sd-rootfs:
     sudo rm -rf {{build_dir}}/ultramarine-rootfs
     sudo mkosi --directory={{project}} --profile=base,{{profile}},{{profile}}-bsp \
         --format=directory --output=ultramarine-rootfs \
@@ -81,13 +88,76 @@ bsp-sd-rootfs-image: bsp-sd-rootfs
     sudo btrfs subvolume get-default "$mnt" | grep -q "path @root$"
     test "$(sudo btrfs filesystem label "$mnt")" = "ULTRAMARINE"
 
-# Build the vendor-contract four-partition BSP SD image without changing the
-# existing mainline image target.
-bsp-sd-image: bsp-sd-env bsp-initrd bsp-sd-rootfs-image
-    {{profile_dir}}/image/assemble-sd-image
+# Build the vendor-contract four-partition BSP SD image. mkosi owns the disk:
+# partition table, p1-p4 filesystems (p4 is btrfs with @root/@games), the ESP
+# contents and the p1 initrd the vendor U-Boot loads. Only the raw
+# BootROM-visible payloads are written afterwards.
+#
+# p2 (env) and p3 (boot) are filled by repart's CopyBlocks= from blobs that the
+# mkosi.extra staging recipe installs into the image at /usr/lib/bsp. p3 is the
+# REPACKED carrier - our custom BSP kernel inside the vendor Android container -
+# not the stock blob from board/vendor/sd, which carries TrimUI's own kernel and
+# has no btrfs support.
+#
+# The kernel RPMs are NOT built here: build them separately with
+# `just bsp-custom-rpms` and stage them in build/anda-rpms first, so image
+# assembly stays a pure mkosi step and does not rebuild the kernel.
+bsp-sd-image: bsp-sd-env bsp-vendor-carrier bsp-sd-rootfs-image bsp-mkosi-extra-blobs
+    sudo mkosi --directory={{project}} --profile=base,{{profile}},{{profile}}-bsp \
+        --extra-tree={{build_dir}}/repart-inputs:/repart-inputs \
+        --force
+
+# Stage everything repart reads during the disk build.
+#
+# Two destinations, deliberately:
+#
+# mkosi.extra/usr/lib/bsp - the small payloads that should also live in the
+# installed rootfs, because board tooling expects them there at runtime (the
+# U-Boot env and the p3 container).
+#
+# build/repart-inputs - the large build-only inputs (the btrfs filesystem image
+# and the vendor p1 assets). These must NOT go into mkosi.extra/: that directory
+# is copied into every image built from this profile, including the plain
+# --format=directory rootfs build, so rootfs.btrfs would be copied into the very
+# tree that becomes rootfs.btrfs - circular, and it overflows the filesystem's
+# own 2G size. The disk build mounts this directory at /repart-inputs with
+# --extra-tree, which the rootfs build does not pass.
+bsp-mkosi-extra-blobs: bsp-vendor-carrier bsp-sd-env bsp-sd-rootfs-image
+    #!/usr/bin/env bash
+    set -euo pipefail
+    blobs={{quote(mkosi_extra_blobs_dir)}}
+    inputs={{quote(repart_inputs_dir)}}
+    p3={{quote(build_dir / "vendor-carrier/p3-kernel.img")}}
+    env={{quote(build_dir / "uboot-bsp-sd.env")}}
+    rootfs={{quote(build_dir / "ultramarine-rootfs.btrfs")}}
+    p1_src={{quote(profile_dir / "board/vendor/sd/boot-resource")}}
+
+    test -f "$p3"     || { echo "missing repacked p3; run bsp-vendor-carrier" >&2; exit 1; }
+    test -f "$env"    || { echo "missing U-Boot env; run bsp-sd-env" >&2; exit 1; }
+    test -f "$rootfs" || { echo "missing btrfs rootfs; run bsp-sd-rootfs-image" >&2; exit 1; }
+    test -d "$p1_src" || { echo "missing vendor boot-resource: $p1_src" >&2; exit 1; }
+
+    # small payloads, also present in the installed rootfs
+    mkdir -p "$blobs"
+    install -m 0644 "$p3"  "$blobs/p3-kernel-container.img"
+    install -m 0644 "$env" "$blobs/uboot-bsp-sd.env"
+
+    # build-only inputs, reachable by repart via /repart-inputs
+    # root-owned when a previous run left them behind, hence sudo.
+    sudo rm -rf "$inputs"
+    mkdir -p "$inputs/p1"
+    install -m 0644 "$rootfs" "$inputs/rootfs.btrfs"
+    cp -a "$p1_src"/. "$inputs/p1"/
+    test -f "$inputs/p1/magic.bin" || { echo "p1 payload looks wrong" >&2; exit 1; }
+
+    sha256sum "$blobs/p3-kernel-container.img" "$blobs/uboot-bsp-sd.env" \
+        "$inputs/rootfs.btrfs"
+    du -sh "$inputs"
 
 # Build the source-owned custom BSP kernel and matching module RPMs. Andaman
 # stages the binary RPMs in build/anda-rpms for both mkosi and carrier staging.
+# Run this explicitly when the kernel source changes; the image and carrier
+# recipes consume the staged RPMs and never rebuild the kernel themselves.
 bsp-custom-rpms:
     sudo dnf builddep --assumeyes {{project}}/packaging/rpm/bsp-custom/kernel-tg5050-bsp-custom.spec
     mkdir -p {{build_dir}}/anda-rpms
@@ -98,18 +168,45 @@ bsp-custom-rpms:
         test -f "$rpm"; install -m 0644 "$rpm" {{build_dir}}/anda-rpms/; \
     done
 
+# Re-stage the custom BSP RPMs that bsp-custom-rpms already built, without
+# rebuilding the kernel. Use this when build/anda-rpms was cleared but
+# anda-build/rpm/rpms still holds the output. Only the newest release is staged,
+# because the carrier recipe asserts exactly one core RPM is present.
+bsp-custom-rpms-stage:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    src={{quote(project / "anda-build/rpm/rpms")}}
+    dest={{quote(build_dir / "anda-rpms")}}
+    newest=$(ls "$src"/kernel-tg5050-bsp-custom-core-*.rpm 2>/dev/null \
+        | sed 's/.*core-\([0-9.]*-[0-9]*\)\..*/\1/' | sort -V | tail -n 1)
+    test -n "$newest" || { echo "no custom BSP RPMs in $src" >&2; exit 1; }
+    echo "staging release $newest"
+    mkdir -p "$dest"
+    rm -f "$dest"/kernel-tg5050-bsp-custom*.rpm
+    for rpm in "$src"/kernel-tg5050-bsp-custom*-"$newest".tina.tg5050.um44.aarch64.rpm; do
+        test -f "$rpm" || { echo "missing $rpm" >&2; exit 1; }
+        install -m 0644 "$rpm" "$dest/"
+    done
+    ls -1 "$dest"/kernel-tg5050-bsp-custom*.rpm
+
 # Repack the vendor Android v0 p3 carrier and raw vendor boot package from
 # explicit kernel/DTB artifacts. The DTB is placed into the fixed sunxi-package
 # slot and its checksum is recomputed; the p3 ramdisk is removed while its
 # original header/layout is retained.
-bsp-vendor-carrier: bsp-custom-rpms
+#
+# This consumes already-built RPMs from build/anda-rpms (see bsp-custom-rpms),
+# so image assembly never triggers a kernel rebuild. Run `just bsp-custom-rpms`
+# explicitly when the kernel source changes.
+bsp-vendor-carrier:
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -n "${TG5050_VENDOR_KERNEL:-}" || -n "${TG5050_VENDOR_DTB:-}" ]]; then
         kernel="${TG5050_VENDOR_KERNEL:?TG5050_VENDOR_KERNEL must be paired with TG5050_VENDOR_DTB}"
         dtb="${TG5050_VENDOR_DTB:?TG5050_VENDOR_DTB must be paired with TG5050_VENDOR_KERNEL}"
     else
-        rm -rf {{build_dir}}/bsp-custom-artifacts
+        # root-owned when a previous run stage-staged it via sudo, so -f is
+        # required for the non-privileged removal to succeed here.
+        sudo rm -rf {{build_dir}}/bsp-custom-artifacts
         {{profile_dir}}/image/stage-bsp-custom-rpm \
             {{quote(build_dir / "anda-rpms")}} \
             {{quote(build_dir / "bsp-custom-artifacts")}}
@@ -125,6 +222,24 @@ bsp-vendor-carrier: bsp-custom-rpms
         --dtb "$dtb" \
         --output-p3 {{build_dir}}/vendor-carrier/p3-kernel.img \
         --output-boot-package {{build_dir}}/vendor-carrier/boot-package.fex
+    # The vendor U-Boot runs `bootm` on p3, and an Android header v2 image
+    # carries its own DTB slot, which then wins over the boot package. The stock
+    # U-Boot therefore requires p3 to stay at header version 0 so the DTB in the
+    # boot package is the one the kernel actually receives. A v2 p3 boots with a
+    # stale DTB and silently loses board devices (observed: gamepad MCUs on
+    # uart5/uart7). Refuse to produce that carrier.
+    header=$(
+        unpack_bootimg --boot_img {{build_dir}}/vendor-carrier/p3-kernel.img 2>&1 \
+            | awk -F': ' '/boot image header version/ {print $2}'
+    )
+    test "$header" = "0" || {
+        echo "p3 header version is '$header', expected 0 (see package-bsp-kernel.py)" >&2
+        exit 1
+    }
+    if unpack_bootimg --boot_img {{build_dir}}/vendor-carrier/p3-kernel.img 2>&1 | grep -q 'dtb size'; then
+        echo "p3 carries a DTB slot; the boot-package DTB would be ignored" >&2
+        exit 1
+    fi
     sha256sum {{build_dir}}/vendor-carrier/p3-kernel.img {{build_dir}}/vendor-carrier/boot-package.fex
 
 # Build a ready-to-flash vendor-contract raw image using the repacked carrier.
@@ -174,10 +289,11 @@ mainline-uboot:
 systemd-initrd:
     mkosi --directory={{base_dir}}/systemd-initrd --force build
 
-# Distro-style systemd initramfs for the BSP/vendor boot path. This one is
-# loaded from p1 by the vendor U-Boot environment (load_initrd=load mmc 0:1)
-# and passed to bootm as an external ramdisk - it must never live inside the
-# p3 Android boot container.
+# Distro-style systemd initramfs for the BSP/vendor boot path. Currently NOT
+# used: the BSP kernel has BTRFS_FS=y and the MMC driver built in, so it mounts
+# p4 directly and the initrd was never executed. The initrd also shipped no
+# kernel modules, so it could not have found root if it had run. Keep this
+# recipe for a future initramfs spike; the image no longer builds or ships one.
 bsp-initrd:
     mkosi --directory={{base_dir}}/systemd-initrd-bsp --force build
 

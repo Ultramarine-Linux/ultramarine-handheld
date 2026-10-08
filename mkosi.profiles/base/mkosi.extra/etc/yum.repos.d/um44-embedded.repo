@@ -1,0 +1,18 @@
+[um44-embedded]
+name=Ultramarine Linux $releasever Embedded
+# Flat repo: packages and repodata/ live at the server root (no $basearch path).
+baseurl=https://repos-staging.ultramarine-linux.org/um44-embedded/
+metadata_expire=6h
+type=rpm
+enabled=1
+enabled_metadata=1
+countme=1
+gpgcheck=1
+# repo_gpgcheck is off: subatomic v1 signs repomd.xml once at repo creation and
+# does not re-sign it when repodata is regenerated, so metadata verification
+# fails ("Bad PGP signature") as soon as any package is uploaded. Per-package
+# gpgcheck=1 still gates every install.
+repo_gpgcheck=0
+# This repo does not publish a key fetch URL (key.asc is 404), so the key is
+# read from the image's bundled keyring instead.
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-um44-embedded
