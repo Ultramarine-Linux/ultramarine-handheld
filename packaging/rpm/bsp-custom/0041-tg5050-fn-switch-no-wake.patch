@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: TG5050 reconstruction <noreply@example.invalid>
+Date: Fri, 6 Nov 2026 00:00:00 +0000
+Subject: [PATCH] tg5050: stop the FN switch from waking the system
+
+PL11 glitches during suspend entry. With wakeup-source on an EV_SW
+gpio-key, any edge arms a wake, so every suspend resumed within
+milliseconds (pm_wakeup_irq pointed at the FN IRQ). Drop the wake
+source and request the internal pull-up on PL11, which was floating
+with bias disabled. The pull-up goes through the GPIO flags because
+a pinctrl gpio_in state makes the strict sunxi pinmux reject the
+gpio-keys request.
+---
+--- a/configs/pro3_linux_aiot/linux-5.15/board.dts
++++ b/configs/pro3_linux_aiot/linux-5.15/board.dts
+@@ -127,9 +127,8 @@
+ 			label = "FN";
+ 			linux,input-type = <5>; /* EV_SW */
+ 			linux,code = <1>; /* SW_TABLET_MODE */
+-			gpios = <&r_pio PL 11 GPIO_ACTIVE_LOW>;
++			gpios = <&r_pio PL 11 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+ 			debounce-interval = <50>;
+-			wakeup-source;
+ 		};
+ 	};
+ 

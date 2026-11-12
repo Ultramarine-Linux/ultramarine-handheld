@@ -1,0 +1,17 @@
+#!/bin/sh
+# Resync the clock as soon as NetworkManager reports full internet
+# connectivity.
+#
+# systemd-timesyncd follows systemd-networkd's link state, which
+# NetworkManager does not provide, so on its own it only retries on its poll
+# interval (up to 34 minutes). Restarting it forces an immediate sync. This
+# matters most after suspend on boards without a persistent clock, where wall
+# time stops while asleep and is behind on every resume.
+#
+# Keyed on connectivity rather than link state: interfaces such as the USB
+# debug gadget come up without any route to the internet.
+
+[ "$2" = connectivity-change ] || exit 0
+[ "$CONNECTIVITY_STATE" = FULL ] || exit 0
+systemctl --quiet is-enabled systemd-timesyncd.service || exit 0
+exec systemctl --no-block restart systemd-timesyncd.service

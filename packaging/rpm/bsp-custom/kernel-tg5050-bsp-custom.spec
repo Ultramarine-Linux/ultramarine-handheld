@@ -1,6 +1,6 @@
 Name:           kernel-tg5050-bsp-custom
 Version:        5.15.147
-Release:        17.tina.tg5050%{?dist}
+Release:        19.tina.tg5050%{?dist}
 Summary:        custom vendor BSP kernel for TG5050
 License:        GPL-2.0-only
 URL:            https://gitlab.com/tina5.0_aiot/lichee/linux-5.15
@@ -53,6 +53,7 @@ Patch34: 0037-tg5050-dsi-enable-state-commit.patch
 Patch35: 0038-tg5050-dsi-burst-clock-reenable.patch
 Patch36: 0039-tg5050-panel-unprepare-cleanup.patch
 Patch37: 0040-tg5050-dsi-disable-before-powerdown.patch
+Patch38: 0041-tg5050-fn-switch-no-wake.patch
 
 
 
@@ -149,6 +150,7 @@ printf '%s\n' '#ifndef __SUNXI_AUTOGEN_H__' '#define __SUNXI_AUTOGEN_H__' \
 %patch 35 -p1 -d bsp -F 0
 %patch 36 -p1 -d bsp -F 0
 %patch 37 -p1 -d bsp -F 0
+%patch 38 -p1 -d board -F 0
 cp bsp/configs/linux-5.15/sun55iw3p1.dtsi \
     arch/arm64/boot/dts/sunxi/sun55iw3p1.dtsi
 cp board/configs/pro3_linux_aiot/linux-5.15/board.dts \
@@ -242,6 +244,12 @@ if [ -x %{_sbindir}/depmod ]; then
 fi
 
 %changelog
+* Fri Nov 06 2026 Cappy Ishihara <cappy@fyralabs.com> - 5.15.147-19.tina.tg5050
+- Request the PL11 pull-up through the GPIO flags; the -18 pinctrl state
+  made the strict pinmux reject the gpio-keys request.
+* Fri Nov 06 2026 Cappy Ishihara <cappy@fyralabs.com> - 5.15.147-18.tina.tg5050
+- Stop the FN switch (PL11) from waking the system and pull PL11 up; its
+  edge during suspend entry caused immediate wake after every suspend.
 * Sat Sep 26 2026 Cappy Ishihara <cappy@fyralabs.com> - 5.15.147-12.tina.tg5050
 - Revert USBIP/UHID/HIDRAW additions (immediate-wake suspend regression);
   back to the release-8 driver set. Keeps the -lcrypto host-link default.

@@ -1,0 +1,9 @@
+[Unit]
+Description=Graphical workload slice
+
+[Slice]
+# Passes foreground memory protection down to graphical-apps.slice (see
+# /etc/systemd/system/user.slice.d/50-marina-foreground.conf): a child's
+# memory.low is capped by its parent's. While no game is running, the
+# unclaimed protection flows to graphical-shell.slice by usage instead.
+MemoryLow=512M

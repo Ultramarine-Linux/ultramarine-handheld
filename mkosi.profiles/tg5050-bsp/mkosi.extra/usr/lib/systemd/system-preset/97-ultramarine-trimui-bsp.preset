@@ -1,0 +1,9 @@
+# TG5050 BSP (btrfs root) service state.
+#
+# See 89-ultramarine-headless.preset for why presets rather than
+# mkosi.finalize.chroot. Sorts before 99-default-disable.preset: the first
+# matching line, in filename order, wins.
+
+# On-card swap file behind zram; tg5050-swapfile.service creates it on first
+# boot and is pulled in by the swap unit.
+enable var-swapfile.swap

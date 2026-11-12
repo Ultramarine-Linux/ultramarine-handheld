@@ -1,0 +1,14 @@
+[Unit]
+Description=On-card swap file
+Requires=tg5050-swapfile.service
+After=tg5050-swapfile.service
+# The creator skips (successfully) until the card has room for the file.
+ConditionPathExists=/var/swapfile
+
+[Swap]
+What=/var/swapfile
+# Below zram (priority 100): pages spill to the card only once zram is full.
+Priority=10
+
+[Install]
+WantedBy=swap.target

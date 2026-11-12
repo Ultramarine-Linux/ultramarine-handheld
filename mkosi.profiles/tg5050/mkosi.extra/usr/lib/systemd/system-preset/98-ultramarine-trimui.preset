@@ -4,7 +4,8 @@
 # mkosi.finalize.chroot: systemd-firstboot re-runs preset-all on first boot and
 # overrides hand-rolled `systemctl enable` calls.
 #
-# Name sorts before 99-default-disable.preset: the last matching line wins.
+# Name sorts before 99-default-disable.preset: the first matching line, in
+# filename order, wins.
 
 # Board plumbing.
 enable trimui-usb-gadget.service

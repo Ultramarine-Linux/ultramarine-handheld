@@ -279,6 +279,20 @@ The gadget service discovers the actual UDC through `/sys/class/udc/` and
 derives descriptor identity from the live device tree and board serial rather
 than hardcoding a SoC/controller name or image machine-id.
 
+NetworkManager additionally serves DHCP on this link, so a host is plug and
+play: the `TrimUI USB Ethernet` profile (`ipv4.method=shared`,
+`192.168.42.1/24`) hands out `192.168.42.10-254` with one-hour leases, and the
+gadget script still assigns `192.168.42.1/24` itself so the link has an address
+before NM starts. A host that wants a deterministic address can keep the
+`192.168.42.2/24` / gateway `192.168.42.1` convention instead. Two overrides in
+`mkosi.extra/etc/NetworkManager/conf.d/20-trimui-usb0-managed.conf` make this
+work: `[device] managed=yes` for `usb0`, because upstream
+`/usr/lib/udev/rules.d/85-nm-unmanaged.rules` marks every `DEVTYPE=gadget`
+netdev unmanaged and the profile would otherwise never activate, and
+`[main] firewall-backend=none`, because this is a debugging link rather than a
+gateway and the BSP kernel has no `nf_tables`, so NM's nftables masquerade
+setup can only fail. DHCP service does not depend on the firewall backend.
+
 ## Serial console
 
 A serial getty is enabled on `ttyAS0`, but physical UART access requires the

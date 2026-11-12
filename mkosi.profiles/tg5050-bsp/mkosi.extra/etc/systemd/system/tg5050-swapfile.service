@@ -1,0 +1,14 @@
+[Unit]
+Description=Create on-card swap file
+Documentation=file:/usr/local/libexec/tg5050-swapfile
+DefaultDependencies=no
+Requires=local-fs.target
+After=local-fs.target
+Before=var-swapfile.swap shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=!/var/swapfile
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/tg5050-swapfile

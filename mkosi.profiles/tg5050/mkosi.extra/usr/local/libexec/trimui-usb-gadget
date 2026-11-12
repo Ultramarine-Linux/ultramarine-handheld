@@ -100,8 +100,10 @@ start() {
     ln -s "$RNDIS_FUNCTION" "$CONFIG/rndis.usb0"
     ln -s "$ACM_FUNCTION" "$CONFIG/acm.usb0"
     printf '%s' "$udc" > "$GADGET/UDC"
-    # Keep first access independent of NetworkManager/DHCP. The host can use
-    # a static 192.168.42.2/24 address on its USB Ethernet interface.
+    # Keep first access independent of NetworkManager/DHCP. NetworkManager
+    # later owns usb0 and serves DHCP (192.168.42.10-254) on it, so a host can
+    # either take a lease or keep a static 192.168.42.2/24 address with
+    # gateway 192.168.42.1.
     ip link set usb0 up
     ip addr replace 192.168.42.1/24 dev usb0
     log "manufacturer=$manufacturer model=$board_model compatible=$board_compatible RNDIS gadget bound to $udc"

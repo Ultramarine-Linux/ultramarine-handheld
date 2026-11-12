@@ -6,8 +6,8 @@
 # is why these belong here rather than in mkosi.finalize.chroot - a
 # `systemctl enable` there is silently undone by firstboot.
 #
-# Name chosen so it sorts before 99-default-disable.preset: the last matching
-# line across all preset files wins, and the distro ships 99-default-disable.
+# Name chosen so it sorts before the distro's 90-*.preset and
+# 99-default-disable.preset: the first matching line, in filename order, wins.
 
 # A handheld should not block boot waiting for Wi-Fi/network-online.
 disable NetworkManager-wait-online.service
@@ -23,6 +23,13 @@ enable systemd-timesyncd.service
 # Graphical session: marina-session drives the Sway kiosk session directly,
 # with no display manager and no getty-based autologin.
 enable marina-session.service
+
+# systemd-homed manages no home areas here (the session user is a plain
+# /etc/passwd account), so it is idle memory. 90-systemd.preset enables it,
+# which this file overrides by sorting first. userdbd stays: nss-systemd and
+# accounts-daemon look users up through it, and it is socket-activated.
+disable systemd-homed.service
+disable systemd-homed-activate.service
 
 # The Ultramarine KMS journal helper is not wanted on the handheld panel path.
 disable ultramarine-kms-journal.service

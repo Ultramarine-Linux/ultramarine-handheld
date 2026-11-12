@@ -1,0 +1,35 @@
+#!/bin/bash
+# Create the on-card btrfs swap file on first boot.
+#
+# The swap file backs zram: background processes get pushed out to the card
+# while a game holds the foreground, instead of crowding RAM through zram.
+# It cannot be baked into the image (it would bloat the rootfs that repart
+# copies with CopyBlocks=), so it is created here once the card is grown.
+#
+# Note: btrfs refuses to snapshot @root while this swap file is active.
+set -euo pipefail
+
+file=/var/swapfile
+size=2G
+
+if [ -e "$file" ]; then
+	exit 0
+fi
+
+if [ "$(stat -f -c %T /var)" != btrfs ]; then
+	echo "tg5050-swapfile: /var is not btrfs, skipping" >&2
+	exit 0
+fi
+
+# Leave room for the filesystem itself: skip until the card has been grown
+# (fresh images are image-sized until the flashing step grows p4).
+need=$(( $(numfmt --from=iec "$size") * 2 ))
+avail=$(( $(stat -f -c '%a * %S' /var) ))
+if [ "$avail" -lt "$need" ]; then
+	echo "tg5050-swapfile: only $avail bytes free, need $need; skipping" >&2
+	exit 0
+fi
+
+rm -f "$file.tmp"
+btrfs filesystem mkswapfile --size "$size" "$file.tmp"
+mv "$file.tmp" "$file"
